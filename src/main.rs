@@ -7,54 +7,53 @@
 //! output travel over the gateway's own management session.
 
 mod metrics;
-mod usp;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const INTERVAL_RANGE: std::ops::RangeInclusive<u64> = 1..=3600;
 
-static SCHEMA: usp::Schema = usp::Schema {
+static SCHEMA: usp::service::Schema = usp::service::Schema {
     endpoint: "os::usp-metrics",
     root: "Device.X_BROADBANDHUB-IO_Metrics.",
     data_model_uri: "urn:broadbandhub-io:metrics-1-0-0",
     params: &[
-        usp::Param {
+        usp::service::Param {
             name: "Interval",
             ty: usp::UNSIGNED_INT,
             writable: true,
         },
-        usp::Param {
+        usp::service::Param {
             name: "Samples",
             ty: usp::UNSIGNED_INT,
             writable: false,
         },
-        usp::Param {
+        usp::service::Param {
             name: "CPUUsage",
             ty: usp::UNSIGNED_INT,
             writable: false,
         },
-        usp::Param {
+        usp::service::Param {
             name: "MemoryTotal",
             ty: usp::UNSIGNED_INT,
             writable: false,
         },
-        usp::Param {
+        usp::service::Param {
             name: "MemoryFree",
             ty: usp::UNSIGNED_INT,
             writable: false,
         },
-        usp::Param {
+        usp::service::Param {
             name: "MemoryAvailable",
             ty: usp::UNSIGNED_INT,
             writable: false,
         },
-        usp::Param {
+        usp::service::Param {
             name: "LoadAverage",
             ty: usp::STRING,
             writable: false,
         },
-        usp::Param {
+        usp::service::Param {
             name: "Uptime",
             ty: usp::UNSIGNED_INT,
             writable: false,
@@ -91,7 +90,7 @@ impl State {
     }
 }
 
-impl usp::Model for State {
+impl usp::service::Model for State {
     fn values(&self) -> Vec<(&'static str, String)> {
         let mut v = vec![
             ("Interval", self.interval.to_string()),
@@ -157,7 +156,8 @@ fn main() {
         samples: 0,
         last: metrics::Sample::default(),
     }));
-    let service = (!once).then(|| usp::start(&SCHEMA, state.clone(), env("USP_METRICS_SOCKET")));
+    let service =
+        (!once).then(|| usp::service::start(&SCHEMA, state.clone(), env("USP_METRICS_SOCKET")));
 
     loop {
         let before = metrics::read_cpu();
@@ -200,7 +200,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use usp::Model;
+    use usp::service::Model;
 
     fn state() -> State {
         State {
