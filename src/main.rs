@@ -1,70 +1,239 @@
-//! The smallest app worth installing on a gateway: a heartbeat.
+//! A USP Service that publishes the gateway's CPU and memory.
 //!
-//! Every interval it prints one line of JSON and, when a collector is
-//! configured, posts the same line to it. It does nothing useful. It is
-//! here so the build, the size budget, the release and an install on
-//! gateway firmware can all be proved before the first line of a real
-//! app is written. Replace it.
+//! It registers `Device.X_BROADBANDHUB-IO_Metrics.` with the gateway's
+//! USP Broker. A Controller then reads the figures through the gateway's
+//! agent, sets how often they are taken, and subscribes to `Sample!` to
+//! be sent each one. It is a sample: the smallest app whose settings and
+//! output travel over the gateway's own management session.
 
-mod report;
+mod metrics;
+mod usp;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-/// Settings come from the environment because that is the one channel
-/// every software module runtime gives an app at install.
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
+const INTERVAL_RANGE: std::ops::RangeInclusive<u64> = 1..=3600;
+
+static SCHEMA: usp::Schema = usp::Schema {
+    endpoint: "os::usp-metrics",
+    root: "Device.X_BROADBANDHUB-IO_Metrics.",
+    data_model_uri: "urn:broadbandhub-io:metrics-1-0-0",
+    params: &[
+        usp::Param {
+            name: "Interval",
+            ty: usp::UNSIGNED_INT,
+            writable: true,
+        },
+        usp::Param {
+            name: "Samples",
+            ty: usp::UNSIGNED_INT,
+            writable: false,
+        },
+        usp::Param {
+            name: "CPUUsage",
+            ty: usp::UNSIGNED_INT,
+            writable: false,
+        },
+        usp::Param {
+            name: "MemoryTotal",
+            ty: usp::UNSIGNED_INT,
+            writable: false,
+        },
+        usp::Param {
+            name: "MemoryFree",
+            ty: usp::UNSIGNED_INT,
+            writable: false,
+        },
+        usp::Param {
+            name: "MemoryAvailable",
+            ty: usp::UNSIGNED_INT,
+            writable: false,
+        },
+        usp::Param {
+            name: "LoadAverage",
+            ty: usp::STRING,
+            writable: false,
+        },
+        usp::Param {
+            name: "Uptime",
+            ty: usp::UNSIGNED_INT,
+            writable: false,
+        },
+    ],
+    events: &[(
+        "Sample!",
+        &["CPUUsage", "MemoryFree", "MemoryAvailable", "LoadAverage"],
+    )],
+};
+
+struct State {
+    interval: u64,
+    samples: u64,
+    last: metrics::Sample,
 }
 
-fn heartbeat(time: u64, count: u64) -> String {
+impl State {
+    /// The figures of the last sample by parameter name, without the ones
+    /// that could not be read.
+    fn figures(&self) -> Vec<(&'static str, String)> {
+        let s = &self.last;
+        [
+            ("CPUUsage", s.cpu_usage.map(|v| v.to_string())),
+            ("MemoryTotal", s.memory_total.map(|v| v.to_string())),
+            ("MemoryFree", s.memory_free.map(|v| v.to_string())),
+            ("MemoryAvailable", s.memory_available.map(|v| v.to_string())),
+            ("LoadAverage", s.load_average.clone()),
+            ("Uptime", s.uptime.map(|v| v.to_string())),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v?)))
+        .collect()
+    }
+}
+
+impl usp::Model for State {
+    fn values(&self) -> Vec<(&'static str, String)> {
+        let mut v = vec![
+            ("Interval", self.interval.to_string()),
+            ("Samples", self.samples.to_string()),
+        ];
+        v.extend(self.figures());
+        v
+    }
+
+    fn set(&mut self, settings: &[(String, String)]) -> Result<(), (String, String)> {
+        let mut interval = self.interval;
+        for (name, value) in settings {
+            match name.as_str() {
+                "Interval" => {
+                    interval = value
+                        .parse()
+                        .ok()
+                        .filter(|v| INTERVAL_RANGE.contains(v))
+                        .ok_or_else(|| {
+                            (name.clone(), "Interval is 1 to 3600 seconds".to_string())
+                        })?;
+                }
+                _ => return Err((name.clone(), "parameter is not writable".to_string())),
+            }
+        }
+        self.interval = interval;
+        Ok(())
+    }
+}
+
+fn line(state: &State) -> String {
+    let fields: Vec<String> = state
+        .figures()
+        .into_iter()
+        .map(|(k, v)| {
+            if k == "LoadAverage" {
+                format!(r#""{k}":"{v}""#)
+            } else {
+                format!(r#""{k}":{v}"#)
+            }
+        })
+        .collect();
     format!(
-        r#"{{"app":"app","version":"{}","time":{time},"count":{count}}}"#,
-        env!("CARGO_PKG_VERSION")
+        r#"{{"app":"usp-metrics","version":"{}",{}}}"#,
+        env!("CARGO_PKG_VERSION"),
+        fields.join(",")
     )
 }
 
 fn main() {
     let once = std::env::args().any(|a| a == "--once");
-    let interval = env("APP_INTERVAL_SECONDS")
-        .and_then(|v| v.parse().ok())
-        .filter(|s| *s > 0)
-        .unwrap_or(60);
-    let collector = match env("APP_COLLECTOR_URL").map(|u| report::Url::parse(&u)) {
-        Some(Ok(url)) => Some(url),
-        Some(Err(e)) => {
-            eprintln!("app: APP_COLLECTOR_URL: {e}");
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let interval = match env("USP_METRICS_INTERVAL_SECONDS").map(|v| v.parse::<u64>()) {
+        None => 60,
+        Some(Ok(v)) if INTERVAL_RANGE.contains(&v) => v,
+        Some(_) => {
+            eprintln!("usp-metrics: USP_METRICS_INTERVAL_SECONDS is 1 to 3600");
             std::process::exit(2);
         }
-        None => None,
     };
+    let state = Arc::new(Mutex::new(State {
+        interval,
+        samples: 0,
+        last: metrics::Sample::default(),
+    }));
+    let service = (!once).then(|| usp::start(&SCHEMA, state.clone(), env("USP_METRICS_SOCKET")));
 
-    let mut count = 0;
     loop {
-        count += 1;
-        let time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let line = heartbeat(time, count);
-        println!("{line}");
-        if let Some(url) = &collector {
-            if let Err(e) = report::post(url, &line, Duration::from_secs(2)) {
-                eprintln!("app: collector: {e}");
+        let before = metrics::read_cpu();
+        let started = Instant::now();
+        // Slept a second at a time, so a Set of Interval takes effect
+        // within the second and not at the end of an hour-long wait.
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let wanted = if once {
+                1
+            } else {
+                state.lock().unwrap().interval
+            };
+            if started.elapsed().as_secs() >= wanted {
+                break;
             }
         }
-        if once {
-            return;
+        let sample = metrics::sample(before, metrics::read_cpu());
+        let (text, args) = {
+            let mut s = state.lock().unwrap();
+            s.last = sample;
+            s.samples += 1;
+            let wanted = SCHEMA.events[0].1;
+            (
+                line(&s),
+                s.figures()
+                    .into_iter()
+                    .filter(|(k, _)| wanted.contains(k))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        println!("{text}");
+        match &service {
+            Some(service) => service.event("Sample!", &args),
+            None => return,
         }
-        std::thread::sleep(Duration::from_secs(interval));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use usp::Model;
+
+    fn state() -> State {
+        State {
+            interval: 60,
+            samples: 0,
+            last: metrics::Sample::default(),
+        }
+    }
+
     #[test]
-    fn heartbeat_is_one_json_object() {
-        let line = super::heartbeat(1700000000, 3);
-        assert!(line.starts_with(r#"{"app":"app","version":""#));
-        assert!(line.ends_with(r#""time":1700000000,"count":3}"#));
+    fn a_set_of_interval_is_checked_and_applied_whole() {
+        let mut s = state();
+        assert!(s.set(&[("Interval".into(), "5".into())]).is_ok());
+        assert_eq!(s.interval, 5);
+        assert_eq!(
+            s.set(&[("Interval".into(), "0".into())]).unwrap_err().0,
+            "Interval"
+        );
+        assert!(s
+            .set(&[
+                ("Interval".into(), "9".into()),
+                ("CPUUsage".into(), "1".into())
+            ])
+            .is_err());
+        assert_eq!(s.interval, 5);
+    }
+
+    #[test]
+    fn a_figure_that_could_not_be_read_is_left_out() {
+        let mut s = state();
+        s.last.memory_free = Some(1024);
+        let names: Vec<&str> = s.values().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(names, ["Interval", "Samples", "MemoryFree"]);
+        assert!(line(&s).ends_with(r#""MemoryFree":1024}"#));
     }
 }

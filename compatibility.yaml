@@ -1,0 +1,71 @@
+# Where usp-metrics has been run, one record per firmware build.
+# The broadbandhub catalogue reads this file from the default branch.
+apiVersion: broadbandhub.io/v1alpha1
+kind: CompatibilityRecords
+records:
+  - appVersion: 0.1.0
+    date: 2026-12-11
+    firmware:
+      name: prplOS
+      version: 5.2.1
+      build: r0+32319-24d86c7a82
+      architecture: x86-64
+      target: emulated
+    executionEnvironment: generic (lxc:5.0.3)
+    evidence:
+      tier: reproduced
+      harness: https://github.com/ispx-limited/cpe-labs
+      procedure: https://github.com/broadbandhub/app-template/blob/main/docs/testing.md
+    result: pass
+    measured:
+      # Resident memory, read to the nearest kilobyte.
+      memoryBytes: 392000
+    checks:
+      - name: install
+        result: pass
+        note: Installed by InstallDU(), with HostObject for the Broker's sockets.
+      - name: usp-broker
+        result: pass
+        note: Registered its object; the gateway's agent served a Get of every parameter.
+      - name: usp-set
+        result: pass
+        note: A Set of Interval took effect within a second.
+      - name: usp-event
+        result: pass
+        note: Sample! reached the Controller's MQTT topic each interval, against a subscription.
+      - name: host-proc
+        result: pass
+        note: MemoryTotal matched the gateway's own /proc/meminfo.
+      - name: uninstall
+        result: pass
+        note: The process stopped and the object left the gateway's data model.
+  - appVersion: 0.1.0
+    date: 2026-12-11
+    firmware:
+      name: OpenWrt
+      version: 24.10.8
+      build: r29233-443ec4032a
+      architecture: x86-64
+      target: emulated
+    executionEnvironment: oci (swmodd, crun), iopsys TR-181 stack
+    evidence:
+      tier: reproduced
+      harness: https://github.com/ispx-limited/cpe-labs
+      procedure: https://github.com/broadbandhub/app-template/blob/main/docs/testing.md
+    result: pass
+    checks:
+      - name: install
+        result: pass
+        note: Installed by InstallDU(). The Broker's sockets are mounted without asking.
+      - name: usp-broker
+        result: pass
+        note: Registered its object; the gateway's agent served a Get of every parameter.
+      - name: usp-set
+        result: pass
+        note: A Set of Interval took effect within a second. An out-of-range value was refused with 7012.
+      - name: usp-event
+        result: pass
+        note: Sample! reached the Controller's MQTT topic each interval, against a subscription.
+      - name: uninstall
+        result: pass
+        note: The process stopped and the object left the gateway's data model.
