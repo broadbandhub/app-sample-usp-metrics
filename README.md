@@ -1,130 +1,154 @@
-# app-template
+# app-sample-usp-metrics
 
-A starting point for an app that runs on a broadband gateway.
+A sample app from [broadbandhub](https://github.com/broadbandhub): a USP
+Service that publishes the gateway's CPU and memory.
 
-It holds everything around the app and almost no app: a static build
-for three architectures, an image that contains only the binary, a size
-budget that CI enforces, signed releases, a manifest, and a procedure
-for proving an install on real gateway firmware. The code is a
-heartbeat of about a hundred lines, there so that all of that can be
-seen working before the first line of a real app is written.
+It shows the other way an app on a gateway can be reached. The
+[probe sample](https://github.com/broadbandhub/app-sample-probe) reports
+over HTTP to a collector it is told about. This one registers an object
+of its own with the gateway's USP Broker, so a Controller reads it, sets
+it and subscribes to it through the gateway's agent, over the management
+session the gateway already has. No collector, no credential, no second
+path.
 
-[app-sample-probe](https://github.com/broadbandhub/app-sample-probe) is an app built from
-this template.
+A gateway's own data model usually has CPU and memory already
+(`Device.DeviceInfo.ProcessStatus.`, `Device.DeviceInfo.MemoryStatus.`).
+The figures are not the point. The thousand lines under `src/usp/` are: the
+handshake, the registration and the handful of messages a Service has to
+answer, written out for one object, with no generated code.
 
-## The space an app gets
+It is built from the
+[broadbandhub app template](https://github.com/broadbandhub/app-template).
 
-A gateway is a networking appliance with a little room left over. Plan
-for an app container of about 16 MB of memory and a few megabytes of
-disk for everything in it; some gateways give no more. The gateway's
-total memory is not the number that matters.
+## The object
 
-The heartbeat, measured, is the floor an app starts from:
+`Device.X_BROADBANDHUB-IO_Metrics.`
 
-| | |
-|---|---|
-| Binary, armv7 | 364 KB |
-| Binary, aarch64 | 351 KB |
-| Binary, x86_64 and the image | 380 KB |
-| Resident memory, running on prplOS 5.2.1 | 344 KB |
-| Processes and threads | 1 |
-| Writes to storage | none |
+| Parameter | Type | Access | |
+|---|---|---|---|
+| `Interval` | unsignedInt | read and write | Seconds between samples, 1 to 3600. Default 60 |
+| `Samples` | unsignedInt | read | Samples taken since start |
+| `CPUUsage` | unsignedInt | read | Percent of CPU time busy over the last interval, all cores |
+| `MemoryTotal` | unsignedInt | read | KiB |
+| `MemoryFree` | unsignedInt | read | KiB |
+| `MemoryAvailable` | unsignedInt | read | KiB |
+| `LoadAverage` | string | read | One-minute load average |
+| `Uptime` | unsignedInt | read | Seconds |
 
-Three choices keep an app near it:
+| Event | Arguments | |
+|---|---|---|
+| `Sample!` | `CPUUsage`, `MemoryFree`, `MemoryAvailable`, `LoadAverage` | Sent after each sample to every subscription that asks for it |
 
-- **One static binary in an empty image.** No shell, no libc, no base
-  layer. What the image holds is what the gateway stores and loads.
-- **No TLS library.** One is about a megabyte. The heartbeat reports
-  over plain HTTP; add TLS when the app needs it and state what it
-  cost.
-- **Bounded everything.** A fixed number of sockets and buffers, totals
-  and not samples, nothing kept that grows.
+A figure the app could not read is left out of a Get and of the event.
+It is never reported as zero.
 
-## Run it
+The figures come from `/proc`. A container shares the gateway's kernel,
+so unless the runtime virtualises `/proc` they describe the whole
+gateway, not the container. On both firmwares below `MemoryTotal`
+was the gateway's.
 
-```bash
-cargo run -- --once
-APP_INTERVAL_SECONDS=5 APP_COLLECTOR_URL=http://collector.example/reports cargo run
+## Use it from a Controller
+
+```
+Get      Device.X_BROADBANDHUB-IO_Metrics.
+Set      Device.X_BROADBANDHUB-IO_Metrics.Interval = 10
+Add      Device.LocalAgent.Subscription.
+           NotifType = Event
+           ReferenceList = Device.X_BROADBANDHUB-IO_Metrics.Sample!
+           Enable = true
 ```
 
-Settings are environment variables, because that is the one channel
-every software module runtime gives an app at install.
+A Set takes effect within a second. Each `Sample!` then arrives as a
+Notify on the Controller's own transport. To collect on a schedule
+instead of being pushed to, point one of the gateway's Bulk Data
+profiles at the object: the gateway's agent reads it like any other
+part of its data model.
+
+Value changes are not notified. `CPUUsage` changes with every sample,
+and the event carries the sample whole.
+
+## Settings
 
 | Variable | Sets | Default |
 |---|---|---|
-| `APP_INTERVAL_SECONDS` | Time between heartbeats | 60 |
-| `APP_COLLECTOR_URL` | `http://` URL each heartbeat is posted to | none |
+| `USP_METRICS_INTERVAL_SECONDS` | `Interval` at start | 60 |
+| `USP_METRICS_SOCKET` | The Broker's socket for Services | `/var/run/usp/broker_controller_path`, then `/run/usp/broker_controller_path` |
 
-Each heartbeat is one line on stdout and, with a collector, one POST:
+`Interval` set over USP is not kept across a restart.
 
-```json
-{"app":"app","version":"0.0.0","time":1796938963,"count":1}
+## Install
+
+The app needs the Broker's sockets inside its container and nothing
+else: no network.
+
+On prplOS the install asks for them:
+
+```
+Device.SoftwareModules.InstallDU(
+  URL="docker://ghcr.io/broadbandhub/app-sample-usp-metrics:<version>",
+  UUID="<a version 5 UUID>",
+  ExecutionEnvRef="generic",
+  HostObject=[{Source="/var/run/usp", Destination="/run/usp", Options="type=mount,bind,create=dir"}])
 ```
 
-On a gateway stdout usually goes nowhere, so the POST is the only sign
-of life anyone outside can see. An app needs one.
+On OpenWrt with swmodd, as cpe-labs builds it, every container gets them:
 
-## Start an app from it
+```
+Device.SoftwareModules.InstallDU(
+  URL="docker://ghcr.io/broadbandhub/app-sample-usp-metrics:<version>",
+  UUID="<a UUID>",
+  ExecutionEnvRef="Device.SoftwareModules.ExecEnv.1")
+```
 
-Use this repository as a template, then:
+Then, on the gateway, `obuspa -c get Device.X_BROADBANDHUB-IO_Metrics.`
+shows the object served by the gateway's agent.
 
-1. Rename `app`: the package in `Cargo.toml`, the binary in
-   `Dockerfile` and `.github/workflows/release-please.yml`, and the
-   name in `app.yaml`.
-2. Replace `src/main.rs` with the app. `src/report.rs`, the HTTP POST,
-   is worth keeping. Keep the settings in the environment, and report
-   what the container could not do instead of failing quietly.
-3. Set the app's size budget in `app.yaml` and
-   `.github/workflows/ci.yml`. Raise it deliberately, with the reason.
-4. Run the procedure in [docs/testing.md](docs/testing.md) and keep
-   what it showed.
+## Footprint
 
-Name the repository for what it is. In the broadbandhub organisation a
-sample app is `app-sample-<name>` and a maintained app is
-`app-<name>`; `app-template` is this repository and no app takes that
-name. The image is published under the repository's name, so the two
-never differ. Repositories elsewhere are named as their owners like.
+| | |
+|---|---|
+| Binary, armv7 | 397 KB |
+| Binary, aarch64 | 384 KB |
+| Binary, x86_64 and the image | 420 KB |
+| Resident memory, running on prplOS 5.2.1 | 392 KB |
+| Threads | 2: the sampler and the Broker connection |
+| Writes to storage | none |
 
-`app.yaml` says what the app is, what it ships and what it needs from a
-gateway. Each requirement is marked required or optional, with what the
-app does without it.
+The USP Service costs about 40 KB of binary over the template's
+heartbeat. CI fails a binary over 1 MB.
 
-[docs/gateways.md](docs/gateways.md) is what a gateway gives an app and
-what it withholds without saying so. Read it before the first install:
-on each firmware it describes, a mistake can end with the app reported
-as running and doing nothing.
+## Where it has run
+
+`compatibility.yaml` holds the records: prplOS 5.2.1 and OpenWrt 24.10.8
+with the iopsys TR-181 stack, both emulated in the
+[cpe-labs](https://github.com/ispx-limited/cpe-labs) harnesses, with an
+MQTT broker standing in for the Controller. On each: installed,
+registered, read and set through the gateway's agent, `Sample!` seen on
+the Controller's topic every interval, and gone from the data model
+after an uninstall.
+
+## Build
+
+```bash
+cargo run -- --once                         # one sample to stdout, no Broker
+docker build --target binaries -o out .     # static binaries per architecture
+```
 
 ## Releases
 
-Merging the Release PR tags the version and publishes, from the release
-workflow: static binaries for armv7, aarch64 and x86_64 with
-`SHA256SUMS` and a build provenance attestation each, and an image for
-the same three architectures at `ghcr.io/<owner>/<repo>:<version>`,
-signed with cosign's keyless signing. `image.txt` on the release gives
-the image by digest.
-
-Two settings belong to the repository's owner:
-
-- The Release PR is opened by the workflow. Allow it under Settings,
-  Actions, General, "Allow GitHub Actions to create and approve pull
-  requests", for the organisation and the repository. Without it the
-  release workflow fails on its first run.
-- A new package on `ghcr.io` starts private. Make it public in the
-  package's settings after the first release.
-
-No gateway we know of checks a signature at install. The signatures are
-for whoever serves the package to the gateway to check first.
-
-This repository publishes no releases of its own; its release workflow
-is switched off here and runs in the repositories made from it.
+Each release publishes static binaries for armv7, aarch64 and x86_64
+with `SHA256SUMS` and a build provenance attestation each, and an image
+for the same architectures at
+`ghcr.io/broadbandhub/app-sample-usp-metrics:<version>`, signed with
+cosign's keyless signing. `image.txt` on the release gives the image by
+digest.
 
 ## Limitations
 
-- `http://` collectors only, and no credentials.
-- Settings are read at start. Changing one is a reinstall or a restart.
-- The heartbeat has run on prplOS 5.2.1 (x86-64, emulated). The gateway
-  notes also cover OpenWrt and RDK-B, from runs of
-  [app-sample-probe](https://github.com/broadbandhub/app-sample-probe). Nothing here says
-  anything runs on other firmware, or on hardware.
-- No package for RDK-B is built: it takes an OCI bundle tar, not an
-  image.
+- One object: no tables, no commands, no search expressions in paths.
+  An app that needs them needs more than `src/usp/` holds.
+- The data model is described in this README only. There is no BBF data
+  model document for it.
+- Not run on RDK-B, and not through a reboot.
+- The Unix domain socket is the only transport to the Broker.
+- Without a Broker the app samples and prints, and nobody can reach it.

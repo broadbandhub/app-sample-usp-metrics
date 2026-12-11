@@ -1,9 +1,9 @@
 [package]
-name = "app"
+name = "usp-metrics"
 version = "0.0.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "A starting point for an app that runs on a broadband gateway"
+description = "A sample USP Service for broadband gateways: the gateway's CPU and memory"
 publish = false
 
 # Size first. A gateway's app container can be as small as a few megabytes

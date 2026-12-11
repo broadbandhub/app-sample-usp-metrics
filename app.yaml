@@ -3,15 +3,16 @@
 apiVersion: broadbandhub.io/v1alpha1
 kind: Application
 metadata:
-  name: app
-  displayName: App
+  name: usp-metrics
+  displayName: USP metrics
   license: Apache-2.0
-  description: A heartbeat. Replace with one sentence saying what the app does.
+  description: A sample USP Service that publishes the gateway's CPU and memory as its own data model object.
 spec:
   capability:
     category: example
-    settings: environment
-    output: [stdout-json, http-post]
+    observationPoint: gateway
+    settings: usp
+    output: [usp-parameters, usp-event, stdout-json]
   implementations:
     - execution: container
       language: rust
@@ -26,9 +27,8 @@ spec:
   requires:
     # required: the app does nothing useful without it.
     # optional: one feature is unavailable without it, named in "without".
-    - feature: network
+    - feature: usp-broker
+      level: required
+    - feature: host-proc
       level: optional
-      without: Nothing is delivered to a collector.
-    - feature: wan-egress-http
-      level: optional
-      without: Nothing is delivered to a collector.
+      without: The figures describe the container and not the gateway.
