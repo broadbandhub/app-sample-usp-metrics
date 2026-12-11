@@ -13,9 +13,10 @@ path.
 
 A gateway's own data model usually has CPU and memory already
 (`Device.DeviceInfo.ProcessStatus.`, `Device.DeviceInfo.MemoryStatus.`).
-The figures are not the point. The thousand lines under `src/usp/` are: the
-handshake, the registration and the handful of messages a Service has to
-answer, written out for one object, with no generated code.
+The figures are not the point. The point is how little the app has to
+say to get there: a schema, two methods and one call, on the
+[usp](https://github.com/broadbandhub/usp) library, which was lifted
+out of this sample.
 
 It is built from the
 [broadbandhub app template](https://github.com/broadbandhub/app-template).
@@ -146,7 +147,7 @@ digest.
 ## Limitations
 
 - One object: no tables, no commands, no search expressions in paths.
-  An app that needs them needs more than `src/usp/` holds.
+  That is the limit of the library's Service today.
 - The data model is described in this README only. There is no BBF data
   model document for it.
 - Not run on RDK-B, and not through a reboot.

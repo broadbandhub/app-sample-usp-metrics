@@ -6,6 +6,9 @@ license = "Apache-2.0"
 description = "A sample USP Service for broadband gateways: the gateway's CPU and memory"
 publish = false
 
+[dependencies]
+usp = { git = "https://github.com/broadbandhub/usp", tag = "v0.1.0" }
+
 # Size first. A gateway's app container can be as small as a few megabytes
 # of disk and memory for everything in it.
 [profile.release]
