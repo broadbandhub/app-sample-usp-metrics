@@ -1,10 +1,10 @@
 # app-sample-usp-metrics
 
-A sample app from [broadbandhub](https://github.com/broadbandhub): a USP
+A sample app from [cpecontainers](https://github.com/cpecontainers): a USP
 Service that publishes the gateway's CPU and memory.
 
 It shows the other way an app on a gateway can be reached. The
-[probe sample](https://github.com/broadbandhub/app-sample-probe) reports
+[probe sample](https://github.com/cpecontainers/app-sample-probe) reports
 over HTTP to a collector it is told about. This one registers an object
 of its own with the gateway's USP Broker, so a Controller reads it, sets
 it and subscribes to it through the gateway's agent, over the management
@@ -15,15 +15,15 @@ A gateway's own data model usually has CPU and memory already
 (`Device.DeviceInfo.ProcessStatus.`, `Device.DeviceInfo.MemoryStatus.`).
 The figures are not the point. The point is how little the app has to
 say to get there: a schema, two methods and one call, on the
-[usp](https://github.com/broadbandhub/usp) library, which was lifted
+[usp](https://github.com/cpecontainers/usp) library, which was lifted
 out of this sample.
 
 It is built from the
-[broadbandhub app template](https://github.com/broadbandhub/app-template).
+[cpecontainers app template](https://github.com/cpecontainers/app-template).
 
 ## The object
 
-`Device.X_BROADBANDHUB-IO_Metrics.`
+`Device.X_CPECONTAINERS-IO_Metrics.`
 
 | Parameter | Type | Access | |
 |---|---|---|---|
@@ -51,11 +51,11 @@ was the gateway's.
 ## Use it from a Controller
 
 ```
-Get      Device.X_BROADBANDHUB-IO_Metrics.
-Set      Device.X_BROADBANDHUB-IO_Metrics.Interval = 10
+Get      Device.X_CPECONTAINERS-IO_Metrics.
+Set      Device.X_CPECONTAINERS-IO_Metrics.Interval = 10
 Add      Device.LocalAgent.Subscription.
            NotifType = Event
-           ReferenceList = Device.X_BROADBANDHUB-IO_Metrics.Sample!
+           ReferenceList = Device.X_CPECONTAINERS-IO_Metrics.Sample!
            Enable = true
 ```
 
@@ -86,7 +86,7 @@ On prplOS the install asks for them:
 
 ```
 Device.SoftwareModules.InstallDU(
-  URL="docker://ghcr.io/broadbandhub/app-sample-usp-metrics:<version>-amd64",
+  URL="docker://ghcr.io/cpecontainers/app-sample-usp-metrics:<version>-amd64",
   UUID="<a version 5 UUID>",
   ExecutionEnvRef="generic",
   HostObject=[{Source="/var/run/usp", Destination="/run/usp", Options="type=mount,bind,create=dir"}])
@@ -101,12 +101,12 @@ On OpenWrt with swmodd, as cpe-labs builds it, every container gets them:
 
 ```
 Device.SoftwareModules.InstallDU(
-  URL="docker://ghcr.io/broadbandhub/app-sample-usp-metrics:<version>",
+  URL="docker://ghcr.io/cpecontainers/app-sample-usp-metrics:<version>",
   UUID="<a UUID>",
   ExecutionEnvRef="Device.SoftwareModules.ExecEnv.1")
 ```
 
-Then, on the gateway, `obuspa -c get Device.X_BROADBANDHUB-IO_Metrics.`
+Then, on the gateway, `obuspa -c get Device.X_CPECONTAINERS-IO_Metrics.`
 shows the object served by the gateway's agent.
 
 ## Footprint
@@ -145,7 +145,7 @@ docker build --target binaries -o out .     # static binaries per architecture
 Each release publishes static binaries for armv7, aarch64 and x86_64
 with `SHA256SUMS` and a build provenance attestation each, and an image
 for the same architectures at
-`ghcr.io/broadbandhub/app-sample-usp-metrics:<version>`, signed with
+`ghcr.io/cpecontainers/app-sample-usp-metrics:<version>`, signed with
 cosign's keyless signing. `image.txt` on the release gives the image by
 digest.
 
@@ -156,6 +156,9 @@ the release lists them by digest, and each is signed.
 
 ## Limitations
 
+- Releases before 0.2.0 were signed when the organisation was named
+  broadbandhub. To verify one, give
+  `https://github.com/broadbandhub/app-sample-usp-metrics/` as the certificate identity.
 - One object: no tables, no commands, no search expressions in paths.
   That is the limit of the library's Service today.
 - The data model is described in this README only. There is no BBF data
