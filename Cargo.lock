@@ -9,7 +9,7 @@ source = "git+https://github.com/broadbandhub/usp?tag=v0.1.0#f1523190a2acfb2ae04
 
 [[package]]
 name = "usp-metrics"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "usp",
 ]
