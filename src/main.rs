@@ -1,6 +1,6 @@
 //! A USP Service that publishes the gateway's CPU and memory.
 //!
-//! It registers `Device.X_BROADBANDHUB-IO_Metrics.` with the gateway's
+//! It registers `Device.X_CPECONTAINERS-IO_Metrics.` with the gateway's
 //! USP Broker. A Controller then reads the figures through the gateway's
 //! agent, sets how often they are taken, and subscribes to `Sample!` to
 //! be sent each one. It is a sample: the smallest app whose settings and
@@ -15,8 +15,8 @@ const INTERVAL_RANGE: std::ops::RangeInclusive<u64> = 1..=3600;
 
 static SCHEMA: usp::service::Schema = usp::service::Schema {
     endpoint: "os::usp-metrics",
-    root: "Device.X_BROADBANDHUB-IO_Metrics.",
-    data_model_uri: "urn:broadbandhub-io:metrics-1-0-0",
+    root: "Device.X_CPECONTAINERS-IO_Metrics.",
+    data_model_uri: "urn:cpecontainers-io:metrics-1-0-0",
     params: &[
         usp::service::Param {
             name: "Interval",
