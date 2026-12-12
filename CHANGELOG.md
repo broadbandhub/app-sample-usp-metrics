@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/cpecontainers/app-sample-usp-metrics/compare/v0.1.1...v0.2.0) (2026-12-12)
+
+
+### Added
+
+* the image and the manifest are published as cpecontainers ([#7](https://github.com/cpecontainers/app-sample-usp-metrics/issues/7)) ([96e09a9](https://github.com/cpecontainers/app-sample-usp-metrics/commit/96e09a99953b737dcb9f5102cb6b25bb58c877b2))
+
 ## [0.1.1](https://github.com/broadbandhub/app-sample-usp-metrics/compare/v0.1.0...v0.1.1) (2026-12-12)
 
 
